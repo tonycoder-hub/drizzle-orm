@@ -1282,9 +1282,30 @@ export const exportRaw = command({
 			if (env.warnings.length > 0) console.log(env.warnings.join('\n\n'));
 			console.log(env.statements.join('\n'));
 		}
+		await flushStdout();
 		process.exit(statusToExitCode(env.status));
 	},
 });
+
+// Writes to a pipe are async on POSIX, so exiting right after printing can drop output still queued for the pipe.
+const flushStdout = () =>
+	new Promise<void>((resolve, reject) => {
+		const onError = (err: NodeJS.ErrnoException) => {
+			if (err.code === 'EPIPE') resolve();
+			else reject(err);
+		};
+		process.stdout.once('error', onError);
+		process.stdout.write('', (err?: NodeJS.ErrnoException | null) => {
+			if (!err) {
+				process.stdout.off('error', onError);
+				resolve();
+			} else if (err.code === 'EPIPE') {
+				resolve();
+			} else {
+				reject(err);
+			}
+		});
+	});
 
 const detectInstaller = (): { cmd: 'pnpm' | 'bunx' | 'yarn' | 'npx'; args: string[] } => {
 	const userAgent = process.env.npm_config_user_agent ?? '';
